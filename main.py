@@ -7,9 +7,9 @@ MAX_HEADER_BYTES: int = 16 * 1024 # 16KB
 
 
 class HTTPError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, reason: str):
         self.status = status
-        self.message = message
+        self.reason = reason
 
 
 def main() -> None:
@@ -21,31 +21,31 @@ def main() -> None:
             conn, address = server.accept()
             with conn:
                 buffer: bytearray = bytearray()
-                result = read_request(conn, buffer)
-                if result is None:
-                    print("Failed to read request.")
-                    return None
-                header, leftover = result
-                buffer: bytearray = bytearray(leftover)
-
                 try:
+                    result = read_request(conn, buffer)
+                    if result is None:
+                        print("Failed to read request.")
+                        return None
+                    header, header_delimit, leftover = result
+                    buffer: bytearray = bytearray(leftover)
                     method, target, version, headers = parse_request(header)
+                    send_response(conn, 200, "OK")
                 except HTTPError as error:
-                    print(send_response(conn, error.status, error.message))
+                    print(send_response(conn, error.status, error.reason))
             
         except OSError as error:
             print(f"Socket error: {error}")
 
 
-def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes] | None:
+def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes, bytes] | None:
     while True:
         if b"\r\n\r\n" in buffer:
             header, delimit, leftover = buffer.partition(b"\r\n\r\n")
-            return bytes(header + delimit), bytes(leftover)
+            return bytes(header), bytes(header + delimit), bytes(leftover)
 
         remaining: int = MAX_HEADER_BYTES - len(buffer)
         if remaining <= 0:
-            return None
+            raise HTTPError(431, "Request Header Fields Too Large")
 
         data: bytes = conn.recv(min(4096, remaining))
         if not data:
@@ -53,15 +53,15 @@ def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes] | None:
         buffer.extend(data)
 
 
-def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]] | dict[str, str]:
-    raw_request: list[str] = (header.decode("latin-1")).split("\r\n\r\n")
-    request: list[str] = raw_request[0].split("\r\n")
+def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]]:
+    raw_request: str = header.decode("latin-1")
+    request: list[str] = raw_request.split("\r\n")
 
     try:
         method, target, version = request[0].split(" ")
     except ValueError:
         raise HTTPError(400, "Bad Request")
-    path: str = target.split("?")[0]
+    path, question, val = target.partition("?")
 
     if version.startswith("HTTP/"):
         major, sep, minor = version[5:].partition(".")
@@ -81,9 +81,13 @@ def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]] | dict
         field = i.split(":", 1)
         name, value = field[0].upper(), field[1].strip()
 
-        if " " in name:
+        if any(char.isspace() for char in name):
             raise HTTPError(400, "Bad Request")
-        if name in parsed:
+        if name == "":
+            raise HTTPError(400, "Bad Request")
+
+        dangerous_dupe: list[str] = ["HOST", "CONTENT-LENGTH"]
+        if name in parsed and name in dangerous_dupe:
             raise HTTPError(400, "Bad Request")
         
         parsed.update({name: value})
@@ -93,17 +97,11 @@ def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]] | dict
     
     return method, path, version, parsed
 
-def server_response(conn, body: bytes) -> None:
-    response: str = (f"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
-    conn.sendall((response.encode("latin-1") + body))
-    return None
 
-
-def send_response(conn, status_code: str, message: str) -> dict[str, str]:
+def send_response(conn, status_code: int, reason: str, message: str = "") -> None:
     body: bytes = message.encode("utf-8")
-    response: str = (f"HTTP/1.1 {status_code} {message}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
+    response: str = (f"HTTP/1.1 {status_code} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
     conn.sendall((response.encode("latin-1") + body))
-    return {status_code: message}
 
 
 
