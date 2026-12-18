@@ -6,7 +6,7 @@ PORT: int = 8080
 MAX_HEADER_BYTES: int = 16 * 1024 # 16KB
 
 
-def main():
+def main() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
@@ -23,6 +23,7 @@ def main():
                 header, leftover = result
                 buffer = bytearray(leftover)
                 print(header)
+                http_response(conn, b"Hello, world!")
             
         except OSError as error:
             print(f"Socket error: {error}")
@@ -44,6 +45,11 @@ def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes] | None:
             print("Incomplete request.")
             return None
         buffer.extend(data)
+
+def http_response(conn, body: bytes) -> None:
+    response: str = (f"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
+    conn.sendall((response.encode("utf-8") + body))
+    return None
 
 
 if __name__ == "__main__":
