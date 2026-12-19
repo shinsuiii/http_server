@@ -29,9 +29,10 @@ def main() -> None:
                     header, header_delimit, leftover = result
                     buffer: bytearray = bytearray(leftover)
                     method, target, version, headers = parse_request(header)
+                    print(headers)
                     send_response(conn, 200, "OK")
                 except HTTPError as error:
-                    print(send_response(conn, error.status, error.reason))
+                    send_response(conn, error.status, error.reason  )
             
         except OSError as error:
             print(f"Socket error: {error}")
@@ -54,14 +55,49 @@ def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes, bytes] | None:
 
 
 def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]]:
-    raw_request: str = header.decode("latin-1")
-    request: list[str] = raw_request.split("\r\n")
-
+    request: list[str] = (header.decode("latin-1")).split("\r\n")
     try:
         method, target, version = request[0].split(" ")
+        if parse_request_line(method, target, version):
+            if "?" in target:
+                path, question, query = target.partition("?")
+            else:
+                path: str = target
+            print(path)
+
     except ValueError:
         raise HTTPError(400, "Bad Request")
-    path, question, val = target.partition("?")
+    
+    parsed: dict[str, str] = {}
+    for i in request[1:]:
+        if ":" not in i:
+            raise HTTPError(400, "Bad Request")
+
+        field = i.split(":", 1)
+        name, value = field[0].upper(), field[1].strip()
+
+        if any(char.isspace() for char in name) or name == "":
+            raise HTTPError(400, "Bad Request")
+        
+        dangerous_dupe: list[str] = ["HOST", "CONTENT-LENGTH"]
+        if name in parsed and name in dangerous_dupe:
+            raise HTTPError(400, "Bad Request")
+
+        parsed.update({name: value})
+
+    if not "HOST" in parsed:
+        raise HTTPError(400, "Bad Request")
+
+    return method, path, version, parsed
+
+
+def parse_request_line(method: str, target: str, version: str) -> bool:
+    HTTP_METHODS: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "CONNECT", "OPTIONS", "TRACE"]
+    if method not in HTTP_METHODS:
+        raise HTTPError(501, "Not Implemented")
+
+    if not target.startswith("/"):
+        raise HTTPError(400, "Bad Request")
 
     if version.startswith("HTTP/"):
         major, sep, minor = version[5:].partition(".")
@@ -72,30 +108,8 @@ def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str]]:
             raise HTTPError(400, "Bad Request")
     else:
         raise HTTPError(400, "Bad Request")
-    
-    parsed: dict[str, str] = {}
-    for i in request[1:]:
-        if not ":" in i:
-            raise HTTPError(400, "Bad Request")
 
-        field = i.split(":", 1)
-        name, value = field[0].upper(), field[1].strip()
-
-        if any(char.isspace() for char in name):
-            raise HTTPError(400, "Bad Request")
-        if name == "":
-            raise HTTPError(400, "Bad Request")
-
-        dangerous_dupe: list[str] = ["HOST", "CONTENT-LENGTH"]
-        if name in parsed and name in dangerous_dupe:
-            raise HTTPError(400, "Bad Request")
-        
-        parsed.update({name: value})
-
-    if not "HOST" in parsed:
-        raise HTTPError(400, "Bad Request")
-    
-    return method, path, version, parsed
+    return True
 
 
 def send_response(conn, status_code: int, reason: str, message: str = "") -> None:
