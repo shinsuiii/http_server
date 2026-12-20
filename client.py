@@ -60,8 +60,24 @@ def parsing_request_not_supported_http():
         client.sendall(b"GET /hello?name=x HTTP/2.0\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 13\r\nAccept: */*\r\n\r\n")
 
 
-def parsing():
+def parsing_request_no_query():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
         client.connect(("127.0.0.1", 8080))
-        client.sendall(b"GET /hello?name=x HTTP/\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 13\r\nAccept: */*\r\n\r\n")
+        client.sendall(b"GET /hello HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 13\r\nAccept: */*\r\n\r\n")
+
         
+def parsing_request_extra_space():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+        client.connect(("127.0.0.1", 8080))
+        client.sendall(b"GET /hello HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: \ncurl/8.23.0\r\nContent-Length: 13\r\nAccept: */*\r\n\r\n")
+
+
+def parsing_request_http_path():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+        client.connect(("127.0.0.1", 8080))
+        client.sendall(b"GET http://host/users?name=x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 13\r\nAccept: */*\r\n\r\n")
+
+
+def dead_server():
+    s = socket.create_connection(("127.0.0.1", 8080))
+    time.sleep(3)
