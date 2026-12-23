@@ -1,5 +1,9 @@
 import socket
 import time
+from pathlib import Path
+
+
+# Scope: only accepts HTTP/1.1
 
 
 HOST: str = "127.0.0.1"
@@ -32,17 +36,25 @@ def main() -> None:
                     buffer = bytearray(leftover)
                     
                     method, path, version, headers, query = parse_request(header)
-                    print(method, path, version, headers)
-                    send_response(conn, 200, "OK")
+                    
+                    if path in ["/", "/hello"]:
+                        if method not in ["GET", "HEAD"]:
+                            try_response(conn, 405, "Method Not Allowed", Allow="GET, HEAD")
+                            continue
+
+                        if path == "/":
+                            file_bytes= read_files("index.html")
+                            try_response(conn, 200, "OK", "text/html; charset=utf-8", file_bytes, method)
+                            continue
+                        else:
+                            try_response(conn, 200, "OK", "text/plain; charset=utf-8", "Hello, World!", method)
+                            continue
+                    else:
+                        try_response(conn, 404, "Not Found")
+                        continue
 
                 except HTTPError as error:
-                    try:
-                        send_response(conn, error.status, error.reason)
-                        lingering_close(conn)
-                    except TimeoutError:
-                        pass
-                    except OSError as e:
-                        print(f"Socket Error: {e}")
+                    try_response(conn, error.status, error.reason)
                 except OSError as error:
                     print(f"Socket Error: {error}")
 
@@ -64,6 +76,17 @@ def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes] | None:
         if not data:
             return None
         buffer.extend(data)
+
+
+def read_files(file_name: str) -> bytes:
+    script_dir: Path = Path(__file__).resolve().parent
+    file_path: Path = script_dir / file_name
+    try:
+        with open(file_path, "rb") as f:
+            file: bytes = f.read()
+            return file
+    except OSError:
+        raise HTTPError(500, "Internal Server Error")
 
 
 def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str], str]:
@@ -127,10 +150,30 @@ def request_line_check(method: str, target: str, version: str) -> None:
         raise HTTPError(400, "Bad Request")
 
 
-def send_response(conn, status_code: int, reason: str, message: str = "") -> None:
-    body: bytes = message.encode("utf-8")
-    response: str = (f"HTTP/1.1 {status_code} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
-    conn.sendall((response.encode("latin-1") + body))
+def send_response(
+    conn,
+    status_code: int,
+    status_reason: str,
+    content_type: str = "text/plain; charset=utf-8",
+    message: str | bytes = "",
+    method: str = "",
+    **extra_headers
+) -> None:
+    
+    body: bytes = message if isinstance(message, bytes) else message.encode("utf-8")
+    headers: list[str] = [
+        f"HTTP/1.1 {status_code} {status_reason}",
+        f"Content-Type: {content_type}",
+        f"Content-Length: {len(body)}",
+    ]
+    if extra_headers:
+        for key, value in extra_headers.items():
+            headers.append(f"{key}: {value}")
+    headers.append("Connection: close")
+    raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
+    response: bytes = raw_headers.encode("latin-1")
+    conn.sendall(response) if method == "HEAD" else conn.sendall(response + body)
+
 
 
 def lingering_close(conn) -> None:
@@ -144,6 +187,25 @@ def lingering_close(conn) -> None:
         if not data:
             break
         consumed += len(data)
+
+
+def try_response(
+    conn,
+    status_code: int,
+    status_reason: str,
+    content_type: str = "text/plain; charset=utf-8",
+    message: str | bytes = "",
+    method: str = "",
+    **extra_headers
+) -> None:
+
+    try:
+        send_response(conn, status_code, status_reason, content_type, message, method, **extra_headers)
+        lingering_close(conn)
+    except TimeoutError:
+        pass
+    except OSError as error:
+        print(f"Socket Error: {error}")
 
 
 if __name__ == "__main__":
