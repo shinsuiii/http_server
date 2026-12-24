@@ -94,8 +94,15 @@ class Response:
     status: int
     body: bytes | None = None
     content_type: str = "text/plain; charset=utf-8"
-    method: str | None = None
     headers: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if self.body is None:
+            try:
+                self.body = HTTP_STATUS[self.status].encode("utf-8")
+            except KeyError as error:
+                raise ValueError(f"Unsupported HTTP Status Code: {self.status}") from error
+
 
 class HTTPError(Exception):
     def __init__(self, response: Response):
@@ -114,6 +121,7 @@ def main() -> None:
             conn.settimeout(2.0)
             with conn:
                 buffer = bytearray()
+                head_flag: bool = False
                 try:
                     result = read_request(conn, buffer)
                     if result is None:
@@ -122,6 +130,7 @@ def main() -> None:
                     buffer = bytearray(leftover)
                     
                     http_method, path, version, headers, query = parse_request(header)
+                    head_flag = http_method == "HEAD"
                     
                     if path in ["/", "/hello"]:
                         if http_method not in ["GET", "HEAD"]:
@@ -129,14 +138,14 @@ def main() -> None:
 
                         if path == "/":
                             file_bytes: bytes = read_files("index.html")
-                            try_response(conn, Response(200, file_bytes, "text/html; charset=utf-8", http_method))
+                            try_response(conn, Response(200, file_bytes, "text/html; charset=utf-8"), head_flag)
                         else:
-                            try_response(conn, Response(200, b"Welcome to my World!", method=http_method))
+                            try_response(conn, Response(200, b"Welcome to my World!"), head_flag)
                     else:
                         raise HTTPError(Response(404))
                         
                 except HTTPError as error:
-                    try_response(conn, error.response)
+                    try_response(conn, error.response, head_flag)
                 except OSError as error:
                     print(f"Socket Error: {error}")
 
@@ -225,7 +234,7 @@ def request_line_check(method: str, target: str, version: str) -> None:
         raise HTTPError(Response(400))
 
 
-def send_response(conn, response: Response) -> None:
+def send_response(conn, response: Response, head_flag: bool) -> None:
     body: bytes = response.body
 
     headers: list[str] = [
@@ -241,7 +250,7 @@ def send_response(conn, response: Response) -> None:
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
-    if response.method == "HEAD":
+    if head_flag:
         conn.sendall(encoded_headers)
     else:
         conn.sendall(encoded_headers + body)
@@ -259,9 +268,9 @@ def lingering_close(conn) -> None:
             break
         consumed += len(data)
 
-def try_response(conn, response: Response) -> None:
+def try_response(conn, response: Response, head_flag: bool) -> None:
     try:
-        send_response(conn, response)
+        send_response(conn, response, head_flag)
         lingering_close(conn)
     except TimeoutError:
         pass
