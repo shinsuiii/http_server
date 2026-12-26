@@ -3,6 +3,7 @@ import socket
 import time
 from pathlib import Path
 from dataclasses import dataclass, field
+import traceback
 
 
 HOST: str = "127.0.0.1"
@@ -97,11 +98,11 @@ class Response:
     headers: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
+        if self.status not in HTTP_STATUS:
+            raise ValueError(f"Unsupported HTTP Status Code: {self.status}")
+        
         if self.body is None:
-            try:
-                self.body = HTTP_STATUS[self.status].encode("utf-8")
-            except KeyError as error:
-                raise ValueError(f"Unsupported HTTP Status Code: {self.status}") from error
+            self.body = HTTP_STATUS[self.status].encode("utf-8")
 
 
 class HTTPError(Exception):
@@ -117,21 +118,28 @@ def main() -> None:
         print(f"Serving on {HOST}:{PORT}")
 
         while True:
-            conn, address = server.accept()
-            conn.settimeout(2.0)
+            try:
+                conn, address = server.accept()
+            except OSError as error:
+                print(f"Socket Error: {error}")
+                time.sleep(1.0)
+                continue
+
             with conn:
-                buffer = bytearray()
+                deadline: float = time.monotonic() + 5.0
+                buffer: bytearray = bytearray()
                 head_flag: bool = False
                 try:
-                    result = read_request(conn, buffer)
+                    result = read_request(conn, buffer, deadline)
                     if result is None:
                         continue
+                    conn.settimeout(2.0)
                     header, leftover = result
                     buffer = bytearray(leftover)
-                    
+                    token: list[bytes] = header.split(b"\r\n", 1)
+                    head_flag = token[0].split(b" ", 1)[0] ==  b"HEAD"
+
                     http_method, path, version, headers, query = parse_request(header)
-                    head_flag = http_method == "HEAD"
-                    
                     if path in ["/", "/hello"]:
                         if http_method not in ["GET", "HEAD"]:
                             raise HTTPError(Response(405, headers={"Allow": "GET, HEAD"}))
@@ -145,19 +153,32 @@ def main() -> None:
                         raise HTTPError(Response(404))
                         
                 except HTTPError as error:
+                    print(error.response)
                     try_response(conn, error.response, head_flag)
                 except OSError as error:
                     print(f"Socket Error: {error}")
+                except Exception:
+                    try:
+                        traceback.print_exc()
+                        conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        lingering_close(conn)
+                    except OSError:
+                        pass
 
-def read_request(conn, buffer: bytearray) -> tuple[bytes, bytes] | None:
+def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes] | None:
     while True:
         if b"\r\n\r\n" in buffer:
             header, delimit, leftover = buffer.partition(b"\r\n\r\n")
             return bytes(header), bytes(leftover)
-
         remaining: int = MAX_HEADER_BYTES - len(buffer)
         if remaining <= 0:
             raise HTTPError(Response(431))
+
+        timeout_remaining: float = deadline - time.monotonic()
+        if timeout_remaining <= 0:
+            raise HTTPError(Response(408))
+        else:
+            conn.settimeout(timeout_remaining)
 
         try:
             data: bytes = conn.recv(min(4096, remaining))
@@ -235,13 +256,14 @@ def request_line_check(method: str, target: str, version: str) -> None:
 
 
 def send_response(conn, response: Response, head_flag: bool) -> None:
+    status: int = response.status
     body: bytes = response.body
 
     headers: list[str] = [
-        f"HTTP/1.1 {response.status} {HTTP_STATUS[response.status]}",
+        f"HTTP/1.1 {status} {HTTP_STATUS[status]}",
         f"Content-Type: {response.content_type}",
         f"Content-Length: {len(body)}",
-    ]
+    ]        
     if response.headers:
         for key, value in response.headers.items():
             headers.append(f"{key}: {value}")
@@ -257,12 +279,13 @@ def send_response(conn, response: Response, head_flag: bool) -> None:
 
 
 def lingering_close(conn) -> None:
+    deadline: float = time.monotonic() + 2.0
     consumed: int = 0
-    deadline = time.monotonic() + 60.0
     conn.shutdown(socket.SHUT_WR)
-    conn.settimeout(2.0)
 
-    while time.monotonic() < deadline and consumed < MAX_DRAINING_BYTES:
+    remaining: float = deadline - time.monotonic()
+    while remaining > 0 and consumed < MAX_DRAINING_BYTES:
+        conn.settimeout(min(2.0, remaining))
         data: bytes = conn.recv(4096)
         if not data:
             break
