@@ -1,38 +1,18 @@
 # Scope: only accepts HTTP/1.1 and rejects "http://host/" for simplicity and learning purposes
+
 import socket
 import time
-from pathlib import Path
-from dataclasses import dataclass, field
 import traceback
 
 from constants import (
     HOST, PORT,
-    MAX_HEADER_BYTES, MAX_DRAINING_BYTES, MAX_CONNECTIONS, 
+    MAX_HEADER_BYTES, MAX_DRAINING_BYTES, MAX_CONNECTIONS, MAX_REQUESTS_PER_CONN,
     HTTP_METHODS, HTTP_STATUS,
+    IDLE_TIMEOUT, REQUEST_TIMEOUT
 )
 
-
-
-
-
-@dataclass
-class Response:
-    status: int
-    body: bytes | None = None
-    content_type: str = "text/plain; charset=utf-8"
-    headers: dict[str, str] = field(default_factory=dict)
-
-    def __post_init__(self):
-        if self.status not in HTTP_STATUS:
-            raise ValueError(f"Unsupported HTTP Status Code: {self.status}")
-        
-        if self.body is None:
-            self.body = HTTP_STATUS[self.status].encode("utf-8")
-
-
-class HTTPError(Exception):
-    def __init__(self, response: Response):
-        self.response = response
+from response import Response, HTTPError, lingering_close, try_response
+from request import read_request, read_files, parse_request
 
 
 def main() -> None:
@@ -62,7 +42,7 @@ def main() -> None:
                     header, leftover = result
                     buffer = bytearray(leftover)
                     token: list[bytes] = header.split(b"\r\n", 1)
-                    head_flag = token[0].split(b" ", 1)[0] ==  b"HEAD"
+                    head_flag = token[0].split(b" ", 1)[0] == b"HEAD"
 
                     http_method, path, version, headers, query = parse_request(header)
                     if path in ["/", "/hello"]:
@@ -89,141 +69,6 @@ def main() -> None:
                         lingering_close(conn)
                     except OSError:
                         pass
-
-def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes] | None:
-    while True:
-        if b"\r\n\r\n" in buffer:
-            header, delimit, leftover = buffer.partition(b"\r\n\r\n")
-            return bytes(header), bytes(leftover)
-        remaining: int = MAX_HEADER_BYTES - len(buffer)
-        if remaining <= 0:
-            raise HTTPError(Response(431))
-
-        timeout_remaining: float = deadline - time.monotonic()
-        if timeout_remaining <= 0:
-            raise HTTPError(Response(408))
-        else:
-            conn.settimeout(timeout_remaining)
-
-        try:
-            data: bytes = conn.recv(min(4096, remaining))
-        except TimeoutError:
-            raise HTTPError(Response(408))
-        if not data:
-            return None
-        buffer.extend(data)
-
-def read_files(file_name: str) -> bytes:
-    script_dir: Path = Path(__file__).resolve().parent
-    file_path: Path = script_dir / file_name
-    try:
-        with open(file_path, "rb") as f:
-            file: bytes = f.read()
-            return file
-    except OSError:
-        raise HTTPError(Response(500))
-
-def parse_request(header: bytes) ->  tuple[str, str, str, dict[str, str], str]:
-    request: list[str] = (header.decode("latin-1")).split("\r\n")
-    for req in request:
-        if "\r" in req or "\n" in req:
-            raise HTTPError(Response(400))
-
-    try:
-        method, target, version = request[0].split(" ")
-    except ValueError:
-        raise HTTPError(Response(400))
-
-    request_line_check(method, target, version)
-    path, question, query = target.partition("?")   
-    
-    parsed: dict[str, str] = {}
-    for i in request[1:]:
-        if ":" not in i:
-            raise HTTPError(Response(400))
-
-        field = i.split(":", 1)
-        if not field[0].isascii():
-            raise HTTPError(Response(400))
-        
-        name, value = field[0].upper(), field[1].strip(" \t")
-
-        if any(char.isspace() for char in name) or name == "":
-            raise HTTPError(Response(400))
-        if name in parsed:
-            raise HTTPError(Response(400))
-        if name == "HOST" and value == "":
-            raise HTTPError(Response(400))
-
-        parsed[name] = value
-
-    if "HOST" not in parsed:
-        raise HTTPError(Response(400))
-
-    return method, path, version, parsed, query
-
-def request_line_check(method: str, target: str, version: str) -> None:
-    if method not in HTTP_METHODS:
-        raise HTTPError(Response(501))
-
-    if not target.startswith("/"):
-        raise HTTPError(Response(400))
-
-    if version.startswith("HTTP/"):
-        major, sep, minor = version[5:].partition(".")
-        if len(major) == 1 and len(minor) == 1 and major.isdigit() and minor.isdigit() and major.isascii() and minor.isascii():
-            if version[5:] != "1.1":
-                raise HTTPError(Response(505))
-        else:
-            raise HTTPError(Response(400))
-    else:
-        raise HTTPError(Response(400))
-
-
-def send_response(conn, response: Response, head_flag: bool) -> None:
-    status: int = response.status
-    body: bytes = response.body
-
-    headers: list[str] = [
-        f"HTTP/1.1 {status} {HTTP_STATUS[status]}",
-        f"Content-Type: {response.content_type}",
-        f"Content-Length: {len(body)}",
-    ]        
-    if response.headers:
-        for key, value in response.headers.items():
-            headers.append(f"{key}: {value}")
-    headers.append("Connection: close")
-    
-    raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
-    encoded_headers: bytes = raw_headers.encode("latin-1")
-
-    if head_flag:
-        conn.sendall(encoded_headers)
-    else:
-        conn.sendall(encoded_headers + body)
-
-
-def lingering_close(conn) -> None:
-    deadline: float = time.monotonic() + 2.0
-    consumed: int = 0
-    conn.shutdown(socket.SHUT_WR)
-
-    remaining: float = deadline - time.monotonic()
-    while remaining > 0 and consumed < MAX_DRAINING_BYTES:
-        conn.settimeout(min(2.0, remaining))
-        data: bytes = conn.recv(4096)
-        if not data:
-            break
-        consumed += len(data)
-
-def try_response(conn, response: Response, head_flag: bool) -> None:
-    try:
-        send_response(conn, response, head_flag)
-        lingering_close(conn)
-    except TimeoutError:
-        pass
-    except OSError as error:
-        print(f"Socket Error: {error}")
 
 
 if __name__ == "__main__":
