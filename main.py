@@ -42,7 +42,6 @@ def main() -> None:
         server.listen(5)
         print(f"Serving on {HOST}:{PORT}")
 
-        buffer: bytearray = bytearray()
         while True:
             try:
                 conn, address = server.accept()
@@ -53,11 +52,13 @@ def main() -> None:
 
             with conn:
                 deadline: float = time.monotonic() + 5.0
+                buffer: bytearray = bytearray()
                 head_flag: bool = False
                 try:
                     result = read_request(conn, buffer, deadline)
                     if result is None:
                         continue
+                    conn.settimeout(2.0)
                     header, leftover = result
                     buffer = bytearray(leftover)
                     token: list[bytes] = header.split(b"\r\n", 1)
@@ -196,7 +197,6 @@ def send_response(conn, response: Response, head_flag: bool) -> None:
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
-    conn.settimeout(10.0)
     if head_flag:
         conn.sendall(encoded_headers)
     else:
@@ -208,7 +208,8 @@ def lingering_close(conn) -> None:
     consumed: int = 0
     conn.shutdown(socket.SHUT_WR)
 
-    while (remaining := deadline - time.monotonic()) > 0 and consumed < MAX_DRAINING_BYTES:
+    remaining: float = deadline - time.monotonic()
+    while remaining > 0 and consumed < MAX_DRAINING_BYTES:
         conn.settimeout(min(2.0, remaining))
         data: bytes = conn.recv(4096)
         if not data:
