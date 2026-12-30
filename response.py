@@ -1,8 +1,8 @@
 import socket
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
-
-from constants import HTTP_STATUS, MAX_DRAINING_BYTES
+from constants import HTTP_STATUS, MAX_DRAINING_BYTES, MAX_REQUESTS_PER_CONN
 
 
 @dataclass
@@ -11,8 +11,8 @@ class Response:
     body: bytes | None = None
     method: str = "GET"
     content_type: str = "text/plain; charset=utf-8"
-    headers: dict[str, str] = field(default_factory=dict)
     connection: str = "keep-alive"
+    headers: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.status not in HTTP_STATUS:
@@ -20,7 +20,6 @@ class Response:
         
         if self.body is None:
             self.body = HTTP_STATUS[self.status].encode("utf-8")
-
 
 class HTTPError(Exception):
     def __init__(self, response: Response):
@@ -33,12 +32,11 @@ def send_response(conn, response: Response) -> None:
         f"Content-Type: {response.content_type}",
         f"Content-Length: {len(response.body)}",
     ]        
-
     if response.headers:
         for key, value in response.headers.items():
             headers.append(f"{key}: {value}")
+    headers.append(f"Connection: {response.connection}")
     
-    headers.append("Connection: close")
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
@@ -46,6 +44,26 @@ def send_response(conn, response: Response) -> None:
         conn.sendall(encoded_headers)
     else:
         conn.sendall(encoded_headers + response.body)
+
+
+def read_files(file_name: str) -> bytes:
+    script_dir: Path = Path(__file__).resolve().parent
+    file_path: Path = script_dir / file_name
+    try:
+        with open(file_path, "rb") as f:
+            file: bytes = f.read()
+            return file
+    except OSError:
+        raise HTTPError(Response(500))
+
+
+def response_router(method: str, path: str, req_count: int) -> Response:
+    connection_status: str = "keep-alive" if req_count < MAX_REQUESTS_PER_CONN else "close"
+    if path == "/":
+        return Response(200, read_files("index.html"), method, content_type="text/html; charset=utf-8", connection=connection_status)
+    if path == "/hello":
+        return Response(200, b"Welcome to my World!", method, connection=connection_status)
+    return Response(404, method)
 
 
 def lingering_close(conn) -> None:
