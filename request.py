@@ -1,5 +1,4 @@
 import time
-
 from constants import MAX_HEADER_BYTES, HTTP_METHODS
 from response import HTTPError, Response
 
@@ -15,7 +14,7 @@ def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes
 
         timeout_remaining: float = deadline - time.monotonic()
         if timeout_remaining <= 0:
-            raise HTTPError(Response(408))
+            raise TimeoutError("Idle connection.")
         else:
             conn.settimeout(timeout_remaining)
 
