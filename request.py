@@ -1,5 +1,4 @@
 import time
-from pathlib import Path
 
 from constants import MAX_HEADER_BYTES, HTTP_METHODS
 from response import HTTPError, Response
@@ -27,17 +26,6 @@ def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes
         if not data:
             return None
         buffer.extend(data)
-
-
-def read_files(file_name: str) -> bytes:
-    script_dir: Path = Path(__file__).resolve().parent
-    file_path: Path = script_dir / file_name
-    try:
-        with open(file_path, "rb") as f:
-            file: bytes = f.read()
-            return file
-    except OSError:
-        raise HTTPError(Response(500))
 
 
 def parse_request(header: bytes) -> tuple[str, str, str, dict[str, str], str]:
