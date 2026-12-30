@@ -3,10 +3,10 @@ PORT: int = 8080
 
 MAX_HEADER_BYTES: int = 16 * 1024
 MAX_DRAINING_BYTES: int = 64 * 1024
-MAX_CONNECTIONS: int = 100
+MAX_CONNECTIONS: int = 2 # "Changed max connections and max requests per connection to 100"
 MAX_REQUESTS_PER_CONN: int = 3
+
 IDLE_TIMEOUT: float = 5.0
-REQUEST_TIMEOUT: float = 10.0
 
 HTTP_METHODS: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "CONNECT", "OPTIONS", "TRACE"]
 HTTP_STATUS: dict[int, str] = {
