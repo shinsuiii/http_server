@@ -9,8 +9,10 @@ from constants import HTTP_STATUS, MAX_DRAINING_BYTES
 class Response:
     status: int
     body: bytes | None = None
+    method: str = "GET"
     content_type: str = "text/plain; charset=utf-8"
     headers: dict[str, str] = field(default_factory=dict)
+    connection: str = "keep-alive"
 
     def __post_init__(self):
         if self.status not in HTTP_STATUS:
@@ -25,27 +27,25 @@ class HTTPError(Exception):
         self.response = response
 
 
-def send_response(conn, response: Response, head_flag: bool) -> None:
-    status: int = response.status
-    body: bytes = response.body
-
+def send_response(conn, response: Response) -> None:
     headers: list[str] = [
-        f"HTTP/1.1 {status} {HTTP_STATUS[status]}",
+        f"HTTP/1.1 {response.status} {HTTP_STATUS[response.status]}",
         f"Content-Type: {response.content_type}",
-        f"Content-Length: {len(body)}",
+        f"Content-Length: {len(response.body)}",
     ]        
+
     if response.headers:
         for key, value in response.headers.items():
             headers.append(f"{key}: {value}")
-    headers.append("Connection: close")
     
+    headers.append("Connection: close")
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
-    if head_flag:
+    if response.method == "HEAD":
         conn.sendall(encoded_headers)
     else:
-        conn.sendall(encoded_headers + body)
+        conn.sendall(encoded_headers + response.body)
 
 
 def lingering_close(conn) -> None:
@@ -62,9 +62,9 @@ def lingering_close(conn) -> None:
         consumed += len(data)
 
 
-def try_response(conn, response: Response, head_flag: bool) -> None:
+def try_response(conn, response: Response) -> None:
     try:
-        send_response(conn, response, head_flag)
+        send_response(conn, response)
         lingering_close(conn)
     except TimeoutError:
         pass
