@@ -48,19 +48,16 @@ def send_response(conn, response: Response) -> None:
         conn.sendall(encoded_headers + response.body)
 
 
-def response_router(method: str, path: str, req_count: int, headers: dict) -> Response:
+def response_router(method: str, path: str, req_count: int, connection: str | None) -> Response:
     connection_status: str = "keep-alive"
-    client_req: str = headers.get("CONNECTION")
-    if client_req is None:
+    if connection is None:
         client_req = "keep-alive"
     else:
-        client_req = client_req.lower()
+        client_req = connection.lower()
         if "," in client_req:
-            values: list[str] = client_req.split(",")
-            for val in values:
-                if val.replace(" ", "") == "close":
-                    client_req = val
-                    break
+            values: list[str] = [v.strip() for v in client_req if v.strip() == "close"]
+            if "close" in values:
+                client_req = "close"
 
     if req_count >= MAX_REQUESTS_PER_CONN or client_req == "close":
         connection_status = "close"
