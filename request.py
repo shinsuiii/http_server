@@ -20,10 +20,10 @@ def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes
 
         try:
             data: bytes = conn.recv(min(4096, remaining))
+            if not data:
+                return None
         except TimeoutError:
-            raise HTTPError(Response(408, connection="close"))
-        if not data:
-            return None
+            print("Idle connection.")
         buffer.extend(data)
 
 
@@ -58,14 +58,13 @@ def parse_request(header: bytes) -> tuple[str, str, str, dict[str, str], str]:
             raise HTTPError(Response(400, b"Duplicate header.", connection="close"))
         if name == "HOST" and value == "":
             raise HTTPError(Response(400, b"HOST header has no value.", connection="close"))
+        if name == "CONTENT-LENGTH" or name == "TRANSFER-ENCODING":
+            raise HTTPError(Response(400, b"Requests must not have a body.", connection="close"))
 
         parsed[name] = value
 
     if "HOST" not in parsed:
         raise HTTPError(Response(400, b"Missing HOST header.", connection="close"))
-
-    if method in ["POST", "PUT", "PATCH"]:
-        request_body(parsed)
 
     return method, path, version, parsed, query
 
@@ -86,21 +85,3 @@ def request_line_check(method: str, target: str, version: str) -> None:
             raise HTTPError(Response(400, b"Version does not pass the vibe check.", connection="close"))
     else:
         raise HTTPError(Response(400, b"Version does not start with 'HTTP/'.", connection="close"))
-
-
-def request_body(headers: dict):
-    if "CONTENT-LENGTH" in headers or "TRANSFER-ENCODING" in headers:
-        if "CONTENT-LENGTH" in headers and "TRANSFER-ENCODING" in headers:
-            raise HTTPError(Response(400, b"Content-Length and Transfer-Encoding cannot be headers at the same time.", connection="close"))
-        else:
-            if "CONTENT-LENGTH" in headers:
-                try:
-                    content_length: int = int(headers.get("CONTENT-LENGTH"))
-                except TypeError:
-                    print(f"Request body is not supported with that method.")
-                    
-            else: # this is for Transfer-Encoding logic
-
-                return
-    else:
-        raise HTTPError(Response(411, b"Specify the length of your request body.", connection="close"))
