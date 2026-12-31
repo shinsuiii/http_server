@@ -55,7 +55,7 @@ def response_router(method: str, path: str, req_count: int, connection: str | No
     else:
         client_req = connection.lower()
         if "," in client_req:
-            values: list[str] = [v.strip() for v in client_req if v.strip() == "close"]
+            values: list[str] = [v.strip() for v in client_req.split(",") if v.strip() == "close"]
             if "close" in values:
                 client_req = "close"
 
