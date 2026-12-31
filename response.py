@@ -69,7 +69,10 @@ def read_files(file_name: str) -> bytes:
 def lingering_close(conn) -> None:
     deadline: float = time.monotonic() + 2.0
     consumed: int = 0
-    conn.shutdown(socket.SHUT_WR)
+    try:
+        conn.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
 
     remaining: float = deadline - time.monotonic()
     while remaining > 0 and consumed < MAX_DRAINING_BYTES:
@@ -78,6 +81,7 @@ def lingering_close(conn) -> None:
         if not data:
             break
         consumed += len(data)
+        remaining = deadline - time.monotonic()
 
 
 def try_response(conn, response: Response) -> None:
