@@ -50,10 +50,13 @@ def send_response(conn, response: Response) -> None:
 
 def response_router(method: str, path: str, req_count: int, headers: dict) -> Response:
     client_req: str = headers.get("CONNECTION")
-    if client_req is not None:
+    if client_req is None:
+        client_req = "keep-alive"
+    else:
         client_req = client_req.lower()
+        
     connection_status: str = "keep-alive"
-    if req_count >= MAX_REQUESTS_PER_CONN or "close" in client_req:
+    if req_count >= MAX_REQUESTS_PER_CONN or client_req[:5] == "close":
         connection_status = "close"
 
     if method not in ["GET", "HEAD"]:
