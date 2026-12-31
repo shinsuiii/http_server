@@ -9,6 +9,7 @@ from request import read_request, parse_request
 
 
 max_connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+stop_event = threading.Event()
 
 
 def main() -> None:
@@ -18,7 +19,7 @@ def main() -> None:
         server.listen(5)
         print(f"Serving on {HOST}:{PORT}")
 
-        while True:
+        while not stop_event.is_set():
             max_connections.acquire()
             try:
                 conn, address = server.accept()
@@ -28,7 +29,10 @@ def main() -> None:
             except OSError as error:
                 max_connections.release()
             except Exception:
+                print("main(): Exception error.")
+                traceback.print_exc()
                 max_connections.release()
+                stop_event.set()
 
 
 def handle_connection(conn, address) -> None:
@@ -38,45 +42,46 @@ def handle_connection(conn, address) -> None:
             buffer: bytearray = bytearray()
 
             while True:
+                method: str = "GET"
                 deadline: float = time.monotonic() + IDLE_TIMEOUT
-                result = read_request(conn, buffer, deadline)
+
+                result: tuple[bytes, bytes] | None = read_request(conn, buffer, deadline)
                 if result is None:
                     return
+                method = buffer.decode("latin-1").split(" ")[0]
                 header, leftover = result
                 buffer = bytearray(leftover)
 
                 conn.settimeout(2.0)
                 req_per_conn += 1
-                http_method, path, headers = parse_request(header)
+                print(f"{address}: Request #{req_per_conn}")
 
-                success_response: Response = response_router(http_method, path, req_per_conn, headers)
-                if success_response.connection == "close":
-                    print("Connection closed.")
+                method, path, headers = parse_request(header)
+                success_response: Response = response_router(method, path, req_per_conn, headers.get("CONNECTION"))
+                if "close" in success_response.connection:
                     try_response(conn, success_response)
+                    print("Connection closed.")
                     return
                 else:
                     send_response(conn, success_response)
 
-                print(f"{address}: Request #{req_per_conn}")
-
         except HTTPError as error:
-            print(f"HTTP Error: {error.response}")
-            try:
-                try_response(conn, error.response)
-            except OSError:
-                pass
+            error.response.method = method
+            error.response.connection = "close"
+            try_response(conn, error.response)
+            print(f"\nHTTP Error: {error.response.status}")
         except TimeoutError as error:
             print(error)
         except OSError as error:
             print(f"Socket Error: {error}")
         except Exception:
             try:
-                print("handle_connection(): Exception error stupid!")
+                print("handle_connection(): Exception error.")
                 traceback.print_exc()
                 conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 lingering_close(conn)
             except OSError:
-                pass
+                return
         finally:
             max_connections.release()
 
