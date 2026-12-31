@@ -8,7 +8,7 @@ MAX_REQUESTS_PER_CONN: int = 3
 
 IDLE_TIMEOUT: float = 5.0
 
-HTTP_METHODS: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "CONNECT", "OPTIONS", "TRACE"]
+HTTP_METHODS: list[str] = ["GET", "HEAD", "OPTIONS"]
 HTTP_STATUS: dict[int, str] = {
     # 1xx - Informational
     100: "Continue",
