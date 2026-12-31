@@ -63,7 +63,7 @@ def read_files(file_name: str) -> bytes:
             file: bytes = f.read()
             return file
     except OSError:
-        raise HTTPError(Response(500))
+        raise HTTPError(Response(500, connection="close"))
 
 
 def lingering_close(conn) -> None:
