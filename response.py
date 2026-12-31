@@ -13,6 +13,7 @@ class Response:
     content_type: str = "text/plain; charset=utf-8"
     connection: str = "keep-alive"
     headers: dict[str, str] = field(default_factory=dict)
+    raised_error: bool = False
 
     def __post_init__(self):
         if self.status not in HTTP_STATUS:
@@ -27,6 +28,7 @@ class HTTPError(Exception):
 
 
 def send_response(conn, response: Response) -> None:
+    method: str = response.method
     headers: list[str] = [
         f"HTTP/1.1 {response.status} {HTTP_STATUS[response.status]}",
         f"Content-Type: {response.content_type}",
@@ -40,19 +42,26 @@ def send_response(conn, response: Response) -> None:
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
-    if response.method == "HEAD":
-        conn.sendall(encoded_headers)
-    else:
+    if response.raised_error == True:
+        method = "HEAD"
+
+    if method == "GET":
         conn.sendall(encoded_headers + response.body)
+    else:
+        conn.sendall(encoded_headers)
 
 
-def response_router(method: str, path: str, req_count: int, client_req: str) -> Response:
-    connection_status: str = "keep-alive" if req_count < MAX_REQUESTS_PER_CONN and client_req == "keep-alive" else "close"
+def response_router(method: str, path: str, req_count: int, headers: str) -> Response:
+    client_req: str = headers.get("CONNECTION")
+    connection_status: str = "keep-alive"
+    if req_count > MAX_REQUESTS_PER_CONN or client_req == "close":
+        connection_status = "close"
+
     if path == "/":
         return Response(200, read_files("index.html"), method, "text/html; charset=utf-8", connection_status)
     if path == "/hello":
         return Response(200, b"Welcome to my World!", method, connection=connection_status)
-    return Response(404, method=method)
+    return Response(404, method=method, raised_error=True)
 
 
 def read_files(file_name: str) -> bytes:
@@ -63,7 +72,7 @@ def read_files(file_name: str) -> bytes:
             file: bytes = f.read()
             return file
     except OSError:
-        raise HTTPError(Response(500, connection="close"))
+        raise HTTPError(Response(500, connection="close"), from_error=True)
 
 
 def lingering_close(conn) -> None:
@@ -77,9 +86,12 @@ def lingering_close(conn) -> None:
     remaining: float = deadline - time.monotonic()
     while remaining > 0 and consumed < MAX_DRAINING_BYTES:
         conn.settimeout(min(2.0, remaining))
-        data: bytes = conn.recv(4096)
-        if not data:
-            break
+        try:
+            data: bytes = conn.recv(4096)
+            if not data:
+                break
+        except OSError:
+            pass
         consumed += len(data)
         remaining = deadline - time.monotonic()
 

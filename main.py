@@ -1,10 +1,10 @@
-# Scope: only accepts HTTP/1.1 and rejects "http://host/" and request bodies for simplicity and learning purposes.
+# Scope: only accepts HTTP/1.1, rejects "http://host/", and requests must not have a body for simplicity and learning purposes.
 import socket
 import time
 import traceback
 import threading
 from constants import HOST, PORT, MAX_CONNECTIONS, IDLE_TIMEOUT
-from response import Response, HTTPError, send_response, response_router, lingering_close
+from response import Response, HTTPError, send_response, response_router, lingering_close, try_response
 from request import read_request, parse_request
 
 
@@ -47,26 +47,31 @@ def handle_connection(conn, address) -> None:
 
                 conn.settimeout(2.0)
                 req_per_conn += 1
+                http_method, path, headers = parse_request(header)
 
-                http_method, path, version, headers, query = parse_request(header)
-                success_response: Response = response_router(http_method, path, req_per_conn, headers["CONNECTION"])
-                send_response(conn, success_response)
-                print(f"{address}: Request #{req_per_conn}")
+                success_response: Response = response_router(http_method, path, req_per_conn, headers)
                 if success_response.connection == "close":
                     print("Connection closed.")
+                    try_response(conn, success_response)
                     return
+                else:
+                    send_response(conn, success_response)
+
+                print(f"{address}: Request #{req_per_conn}")
 
         except HTTPError as error:
-            print(error.response)
+            print(f"HTTP Error: {error.response}")
             try:
-                send_response(conn, error.response)
+                try_response(conn, error.response)
             except OSError:
                 pass
+        except TimeoutError as error:
+            print(error)
         except OSError as error:
             print(f"Socket Error: {error}")
         except Exception:
             try:
-                print("serve_client(): Exception error stupid!")
+                print("handle_connection(): Exception error stupid!")
                 traceback.print_exc()
                 conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 lingering_close(conn)
