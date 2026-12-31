@@ -7,8 +7,17 @@ MAX_CONNECTIONS: int = 2 # "Changed max connections and max requests per connect
 MAX_REQUESTS_PER_CONN: int = 3
 
 IDLE_TIMEOUT: float = 5.0
-
-HTTP_METHODS: list[str] = ["GET", "HEAD", "OPTIONS"]
+HTTP_METHODS: list[str] = [
+    "GET",
+    "HEAD",
+    "POST",
+    "PUT",
+    "DELETE",
+    "CONNECT",
+    "OPTIONS",
+    "TRACE",
+    "PATCH",
+]
 HTTP_STATUS: dict[int, str] = {
     # 1xx - Informational
     100: "Continue",
