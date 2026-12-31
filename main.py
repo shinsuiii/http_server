@@ -1,14 +1,9 @@
-# Scope: only accepts HTTP/1.1 and rejects "http://host/" for simplicity and learning purposes
+# Scope: only accepts HTTP/1.1 and rejects "http://host/" and request bodies for simplicity and learning purposes.
 import socket
 import time
 import traceback
 import threading
-from constants import (
-    HOST, PORT,
-    MAX_HEADER_BYTES, MAX_DRAINING_BYTES, MAX_CONNECTIONS, MAX_REQUESTS_PER_CONN,
-    HTTP_METHODS, HTTP_STATUS,
-    IDLE_TIMEOUT, REQUEST_TIMEOUT
-)
+from constants import HOST, PORT, MAX_CONNECTIONS, IDLE_TIMEOUT
 from response import Response, HTTPError, send_response, response_router, lingering_close
 from request import read_request, parse_request
 
@@ -27,15 +22,12 @@ def main() -> None:
             max_connections.acquire()
             try:
                 conn, address = server.accept()
-                print("\nNew connection created.")
-                thread = threading.Thread(target=serve_client, args=(conn, address), daemon=True)
+                print("New connection created.")
+                thread = threading.Thread(target=handle_connection, args=(conn, address), daemon=True)
                 thread.start()
-
             except OSError as error:
                 max_connections.release()
-                continue
             except Exception:
-                conn.close()
                 max_connections.release()
 
 
@@ -46,48 +38,42 @@ def handle_connection(conn, address) -> None:
             buffer: bytearray = bytearray()
 
             while True:
-                deadline: float = time.monotonic() + 5.0
+                deadline: float = time.monotonic() + IDLE_TIMEOUT
                 result = read_request(conn, buffer, deadline)
                 if result is None:
                     return
-                conn.settimeout(2.0)
-                req_per_conn += 1
-
                 header, leftover = result
                 buffer = bytearray(leftover)
 
+                conn.settimeout(2.0)
+                req_per_conn += 1
+
                 http_method, path, version, headers, query = parse_request(header)
-                success_response: Response = response_router(http_method, path, req_per_conn)
+                success_response: Response = response_router(http_method, path, req_per_conn, headers["CONNECTION"])
                 send_response(conn, success_response)
-
-                if req_per_conn > MAX_REQUESTS_PER_CONN:
-                    print("Maximum requests per connection reached.\n")
-                    break
                 print(f"{address}: Request #{req_per_conn}")
+                if success_response.connection == "close":
+                    print("Connection closed.")
+                    return
 
-        except (OSError, TimeoutError):
-            pass
-
-
-def serve_client(conn, address) -> None:
-    try:
-        handle_connection(conn, address)
-
-    except HTTPError as error:
-        print(error.response)
-        send_response(conn, error.response)
-    except OSError as error:
-        print(f"Socket Error: {error}")
-    except Exception:
-        try:
-            print("serve_client(): Exception error stupid!")
-            traceback.print_exc()
-            conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-            lingering_close(conn)
-        except OSError:
-            pass
-    finally:
-        max_connections.release()
+        except HTTPError as error:
+            print(error.response)
+            try:
+                send_response(conn, error.response)
+            except OSError:
+                pass
+        except OSError as error:
+            print(f"Socket Error: {error}")
+        except Exception:
+            try:
+                print("serve_client(): Exception error stupid!")
+                traceback.print_exc()
+                conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                lingering_close(conn)
+            except OSError:
+                pass
+        finally:
+            max_connections.release()
 
 
 if __name__ == "__main__":

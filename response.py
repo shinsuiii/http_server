@@ -46,6 +46,15 @@ def send_response(conn, response: Response) -> None:
         conn.sendall(encoded_headers + response.body)
 
 
+def response_router(method: str, path: str, req_count: int, client_req: str) -> Response:
+    connection_status: str = "keep-alive" if req_count < MAX_REQUESTS_PER_CONN and client_req == "keep-alive" else "close"
+    if path == "/":
+        return Response(200, read_files("index.html"), method, "text/html; charset=utf-8", connection_status)
+    if path == "/hello":
+        return Response(200, b"Welcome to my World!", method, connection=connection_status)
+    return Response(404, method=method)
+
+
 def read_files(file_name: str) -> bytes:
     script_dir: Path = Path(__file__).resolve().parent
     file_path: Path = script_dir / file_name
@@ -55,15 +64,6 @@ def read_files(file_name: str) -> bytes:
             return file
     except OSError:
         raise HTTPError(Response(500))
-
-
-def response_router(method: str, path: str, req_count: int) -> Response:
-    connection_status: str = "keep-alive" if req_count < MAX_REQUESTS_PER_CONN else "close"
-    if path == "/":
-        return Response(200, read_files("index.html"), method, content_type="text/html; charset=utf-8", connection=connection_status)
-    if path == "/hello":
-        return Response(200, b"Welcome to my World!", method, connection=connection_status)
-    return Response(404, method)
 
 
 def lingering_close(conn) -> None:
