@@ -29,17 +29,22 @@ def double_req():
 def request():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
         client.connect(("127.0.0.1", 8080))
-        client.sendall(b"GET /hello?name=x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 0\r\nAccept: */*\r\n\r\n")
+        client.sendall(b"GET /hello?name=x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nAccept: */*\r\n\r\n")
+
+def GET_content_length():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+        client.connect(("127.0.0.1", 8080))
+        client.sendall(b"GET /hello HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 0\r\nAccept: */*\r\n\r\n")
 
 def request_POST():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
         client.connect(("127.0.0.1", 8080))
-        client.sendall(b"POST /hello HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 0\r\nAccept: */*\r\n\r\n")
+        client.sendall(b"POST /hello HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 22\r\nAccept: */*\r\n\r\nThis is a POST request")
 
 def request_HEAD():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
         client.connect(("127.0.0.1", 8080))
-        client.sendall(b"HEAD / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 0\r\nAccept: */*\r\n\r\n")
+        client.sendall(b"HEAD / HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nAccept: */*\r\n\r\n")
 
 def request_duplicate():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
@@ -79,7 +84,7 @@ def request_http_path():
 def request_http_path():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
         client.connect(("127.0.0.1", 8080))
-        client.sendall(b"GET /hello?name=x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nContent-Length: 0\r\nAccept: */*\r\n\r\n")
+        client.sendall(b"GET /hello?name=x HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUser-Agent: curl/8.23.0\r\nAccept: */*\r\n\r\n")
 
 def dead_server():
     s = socket.create_connection(("127.0.0.1", 8080))
