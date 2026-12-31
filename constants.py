@@ -3,8 +3,8 @@ PORT: int = 8080
 
 MAX_HEADER_BYTES: int = 16 * 1024
 MAX_DRAINING_BYTES: int = 64 * 1024
-MAX_CONNECTIONS: int = 2 # "Changed max connections and max requests per connection to 100"
-MAX_REQUESTS_PER_CONN: int = 3
+MAX_CONNECTIONS: int = 100
+MAX_REQUESTS_PER_CONN: int = 100
 
 IDLE_TIMEOUT: float = 5.0
 HTTP_METHODS: list[str] = [
