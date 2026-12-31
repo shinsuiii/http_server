@@ -42,10 +42,10 @@ def send_response(conn, response: Response) -> None:
     raw_headers: str = "\r\n".join(headers) + "\r\n\r\n"
     encoded_headers: bytes = raw_headers.encode("latin-1")
 
-    if method == "GET":
-        conn.sendall(encoded_headers + response.body)
-    else:
+    if method == "HEAD":
         conn.sendall(encoded_headers)
+    else:
+        conn.sendall(encoded_headers + response.body)
 
 
 def response_router(method: str, path: str, req_count: int, headers: dict) -> Response:
