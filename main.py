@@ -66,7 +66,8 @@ def handle_connection(conn, address) -> None:
                     send_response(conn, success_response)
 
         except HTTPError as error:
-            error.response.method = method
+            if error.response.status != 431:
+                error.response.method = method
             error.response.connection = "close"
             try_response(conn, error.response)
             print(f"\nHTTP Error: {error.response.status}")
