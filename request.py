@@ -5,16 +5,13 @@ from response import HTTPError, Response
 
 def read_request(conn, buffer: bytearray, deadline: float) -> tuple[bytes, bytes] | None:
     while True:
-        if buffer:
-            method: str = buffer.decode("latin-1").split(" ")[0]
-
         if b"\r\n\r\n" in buffer:
             header, delimit, leftover = buffer.partition(b"\r\n\r\n")
             return bytes(header), bytes(leftover)
 
         remaining: int = MAX_HEADER_BYTES - len(buffer)
         if remaining <= 0:
-            raise HTTPError(Response(431, method=method))
+            raise HTTPError(Response(431))
         timeout_remaining: float = deadline - time.monotonic()
         if timeout_remaining <= 0:
             raise TimeoutError("Idle connection.")
