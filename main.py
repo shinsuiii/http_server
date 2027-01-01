@@ -23,16 +23,19 @@ def main() -> None:
             max_connections.acquire()
             try:
                 conn, address = server.accept()
-                print("New connection created.")
-                thread = threading.Thread(target=handle_connection, args=(conn, address), daemon=True)
-                thread.start()
             except OSError as error:
                 max_connections.release()
+                continue
+
+            try:
+                thread = threading.Thread(target=handle_connection, args=(conn, address), daemon=True)
+                thread.start()
             except Exception:
                 print("main(): Exception error.")
-                traceback.print_exc()
+                conn.close()
                 max_connections.release()
-                stop_event.set()
+                traceback.print_exc()
+                time.sleep(1.0)
 
 
 def handle_connection(conn, address) -> None:
@@ -42,33 +45,34 @@ def handle_connection(conn, address) -> None:
             buffer: bytearray = bytearray()
 
             while True:
-                method: str = "GET"
+                method: str | None = None
                 deadline: float = time.monotonic() + IDLE_TIMEOUT
 
                 result: tuple[bytes, bytes] | None = read_request(conn, buffer, deadline)
                 if result is None:
                     return
-                method = buffer.decode("latin-1").split(" ")[0]
                 header, leftover = result
-                buffer = bytearray(leftover)
-
                 conn.settimeout(2.0)
                 req_per_conn += 1
-                print(f"{address}: Request #{req_per_conn}")
 
                 method, path, headers = parse_request(header)
+                buffer = bytearray(leftover)
                 success_response: Response = response_router(method, path, req_per_conn, headers.get("CONNECTION"))
                 if "close" in success_response.connection:
                     try_response(conn, success_response)
-                    print("Connection closed.")
                     return
                 else:
                     send_response(conn, success_response)
 
         except HTTPError as error:
-            if error.response.status != 431:
-                error.response.method = method
+            error.response.method = method
+            if method is None:
+                if buffer.startswith(b"HEAD "):
+                    error.response.method = "HEAD"
+                else:
+                    error.response.method = "GET"
             error.response.connection = "close"
+
             try_response(conn, error.response)
             print(f"\nHTTP Error: {error.response.status}")
         except TimeoutError as error:
