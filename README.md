@@ -16,7 +16,7 @@ A small HTTP/1.1 server written in Python using **only raw TCP sockets**. There 
 - **Graceful connection teardown** (`shutdown(SHUT_WR)` followed by a bounded drain) so a response is not lost to a TCP reset.
 - **Careful resource ownership:** sockets and connection slots are released on every failure path, verified by fault injection.
 
-## Quick start
+## Quick Start
 
 ```bash
 python main.py
@@ -58,7 +58,7 @@ curl -v http://127.0.0.1:8080/hello http://127.0.0.1:8080/hello   # look for "Re
 
 Only `GET` and `HEAD` are supported. Query strings are split off the path and ignored.
 
-## Error handling
+## Error Handling
 
 The key design rule is to separate errors that leave the byte stream in a known position (safe to keep the connection) from errors that do not (must close).
 
@@ -75,7 +75,7 @@ The key design rule is to separate errors that leave the byte stream in a known 
 
 Duplicate headers are merged with `, ` (as the spec allows), except for headers that must be singletons (`Host`, `Content-Type`, `Authorization`, `Proxy-Authorization`, `Max-Forwards`), which are rejected.
 
-## How it works
+## How It Works
 
 ```
 main thread                          one thread per connection
@@ -109,7 +109,7 @@ All limits live in `constants.py`:
 | `MAX_DRAINING_BYTES`    | `65536` | Cap on data drained during lingering close     |
 | `IDLE_TIMEOUT`          | `5.0`   | Seconds to receive a full request header block |
 
-## Project layout
+## Project Layout
 
 ```
 main.py             accept loop, per-connection lifecycle, top-level error handling
